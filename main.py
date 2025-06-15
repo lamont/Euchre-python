@@ -28,13 +28,24 @@ class Player(ABC):
         # Default implementation - simple random decision
         return random.random() < 0.3
     
-    def choose_trump_suit(self, position: int, dealer: int) -> Optional[Suit]:
+    def choose_trump_suit(self, position: int, dealer: int, passed_card: Card) -> Optional[Suit]:
         """Choose a trump suit if the turned card was passed on."""
         # Default implementation - simple random choice or pass
         if random.random() < 0.25:
-            # Choose a random suit that isn't the same color as the passed card
-            return random.choice(list(Suit))
+            # Choose a random suit that isn't the passed card's suit
+            available_suits = [suit for suit in Suit if suit != passed_card.suit]
+            return random.choice(available_suits)
         return None
+    
+    def discard_card(self, trump_suit: Suit) -> Card:
+        """Choose which card to discard when dealer picks up trump card."""
+        # Default implementation - discard lowest non-trump card
+        non_trump = [card for card in self.hand.cards if not card.is_trump(trump_suit)]
+        if non_trump:
+            return min(non_trump, key=lambda c: c.rank.numeric_value)
+        else:
+            # All trump - discard lowest trump
+            return min(self.hand.cards, key=lambda c: c.trump_value(trump_suit))
     
     def __str__(self) -> str:
         return self.name
@@ -45,6 +56,17 @@ class RandomPlayer(Player):
     
     def choose_card(self, trick: Trick, playable_cards: List[Card]) -> Card:
         return random.choice(playable_cards)
+    
+    def should_order_trump(self, turned_card: Card, position: int, dealer: int) -> bool:
+        """Random player - 30% chance to order trump."""
+        return random.random() < 0.3
+    
+    def choose_trump_suit(self, position: int, dealer: int, passed_card: Card) -> Optional[Suit]:
+        """Random player - 25% chance to name trump."""
+        if random.random() < 0.25:
+            available_suits = [suit for suit in Suit if suit != passed_card.suit]
+            return random.choice(available_suits)
+        return None
 
 
 class HighCardPlayer(Player):
@@ -72,6 +94,70 @@ class HighCardPlayer(Player):
                 return card1.trump_value(trump_suit) > card2.trump_value(trump_suit)
         
         return card1.rank.numeric_value > card2.rank.numeric_value
+    
+    def _calculate_hand_strength(self, trump_suit: Suit) -> int:
+        """Calculate point value of hand for trump bidding."""
+        points = 0
+        for card in self.hand.cards:
+            if card.is_trump(trump_suit):
+                # Trump cards worth more
+                if card.rank == Rank.JACK and card.suit == trump_suit:
+                    points += 20  # Right bower
+                elif card.rank == Rank.JACK and card._same_color_as(trump_suit):
+                    points += 19  # Left bower
+                elif card.rank == Rank.ACE:
+                    points += 14
+                elif card.rank == Rank.KING:
+                    points += 13
+                elif card.rank == Rank.QUEEN:
+                    points += 12
+                else:
+                    points += card.rank.numeric_value
+            else:
+                # Non-trump aces and face cards
+                if card.rank in [Rank.ACE, Rank.KING, Rank.QUEEN]:
+                    points += card.rank.numeric_value // 2
+        return points
+    
+    def should_order_trump(self, turned_card: Card, position: int, dealer: int) -> bool:
+        """HighCard player - orders trump if hand strength exceeds threshold."""
+        hand_strength = self._calculate_hand_strength(turned_card.suit)
+        
+        # Add bonus if partner is dealer (they'll get the turned card)
+        if (position + 2) % 4 == dealer:
+            hand_strength += 5
+            
+        # Threshold varies by position
+        threshold = 18 if position == dealer else 16
+        return hand_strength >= threshold
+    
+    def choose_trump_suit(self, position: int, dealer: int, passed_card: Card) -> Optional[Suit]:
+        """HighCard player - chooses suit with highest hand strength."""
+        best_suit = None
+        best_strength = 15  # Minimum threshold
+        
+        for suit in Suit:
+            if suit != passed_card.suit:
+                strength = self._calculate_hand_strength(suit)
+                if strength > best_strength:
+                    best_strength = strength
+                    best_suit = suit
+        
+        return best_suit
+    
+    def discard_card(self, trump_suit: Suit) -> Card:
+        """HighCard player - discard lowest value card."""
+        # Calculate value for each card
+        card_values = []
+        for card in self.hand.cards:
+            if card.is_trump(trump_suit):
+                value = card.trump_value(trump_suit)
+            else:
+                value = card.rank.numeric_value
+            card_values.append((card, value))
+        
+        # Return card with lowest value
+        return min(card_values, key=lambda x: x[1])[0]
 
 
 class MinWinPlayer(Player):
@@ -114,6 +200,41 @@ class MinWinPlayer(Player):
         if trump_suit and card.is_trump(trump_suit):
             return card.trump_value(trump_suit)
         return card.rank.numeric_value
+    
+    def should_order_trump(self, turned_card: Card, position: int, dealer: int) -> bool:
+        """MinWin player - more aggressive than HighCard, looks for any trump."""
+        trump_count = sum(1 for card in self.hand.cards if card.is_trump(turned_card.suit))
+        
+        # Add the turned card to trump count if partner is dealer
+        if (position + 2) % 4 == dealer:
+            trump_count += 1
+        
+        # More aggressive - orders with 2+ trump cards
+        return trump_count >= 2
+    
+    def choose_trump_suit(self, position: int, dealer: int, passed_card: Card) -> Optional[Suit]:
+        """MinWin player - chooses suit with most trump cards."""
+        best_suit = None
+        best_count = 1  # Need at least 2 trump
+        
+        for suit in Suit:
+            if suit != passed_card.suit:
+                trump_count = sum(1 for card in self.hand.cards if card.is_trump(suit))
+                if trump_count > best_count:
+                    best_count = trump_count
+                    best_suit = suit
+        
+        return best_suit
+    
+    def discard_card(self, trump_suit: Suit) -> Card:
+        """MinWin player - discard highest non-trump card to save low cards."""
+        non_trump = [card for card in self.hand.cards if not card.is_trump(trump_suit)]
+        if non_trump:
+            # Discard highest non-trump to keep low cards for later
+            return max(non_trump, key=lambda c: c.rank.numeric_value)
+        else:
+            # All trump - discard lowest trump
+            return min(self.hand.cards, key=lambda c: c.trump_value(trump_suit))
 
 
 class EuchreGame:
@@ -309,6 +430,7 @@ class EuchreGame:
         
         # First round: players can order the dealer to pick up the turned card
         starting_player = (self.dealer + 1) % 4
+        dealer = self.players[self.dealer]
         
         for i in range(3):  # Only first 3 players get to bid (dealer doesn't bid on their own deal)
             player_idx = (starting_player + i) % 4
@@ -319,18 +441,29 @@ class EuchreGame:
             print(f"  {player.name}: {action}")
             
             if decision:
-                print(f"  → {player.name} orders {self.players[self.dealer].name} to pick up {turned_card}")
+                print(f"  → {player.name} orders {dealer.name} to pick up {turned_card}")
+                
+                # Dealer picks up the card and discards
+                dealer.hand.add_card(turned_card)
+                discard = dealer.discard_card(turned_card.suit)
+                dealer.hand.remove_card(discard)
+                
+                print(f"  → {dealer.name} picks up {turned_card} and discards {discard} (face down)")
                 print(f"  → Trump suit is: {turned_card.suit.name}")
                 return turned_card.suit
         
         # Dealer's turn to pick up or pass
-        dealer = self.players[self.dealer]
         dealer_decision = dealer.should_order_trump(turned_card, self.dealer, self.dealer)
         action = "picks up" if dealer_decision else "passes"
         print(f"  {dealer.name} (dealer): {action}")
         
         if dealer_decision:
-            print(f"  → {dealer.name} picks up {turned_card}")
+            # Dealer picks up the card and discards
+            dealer.hand.add_card(turned_card)
+            discard = dealer.discard_card(turned_card.suit)
+            dealer.hand.remove_card(discard)
+            
+            print(f"  → {dealer.name} picks up {turned_card} and discards {discard} (face down)")
             print(f"  → Trump suit is: {turned_card.suit.name}")
             return turned_card.suit
         
@@ -343,7 +476,7 @@ class EuchreGame:
             player_idx = (starting_player + i) % 4
             player = self.players[player_idx]
             
-            trump_choice = player.choose_trump_suit(player_idx, self.dealer)
+            trump_choice = player.choose_trump_suit(player_idx, self.dealer, turned_card)
             
             if trump_choice and trump_choice != turned_card.suit:
                 print(f"  {player.name}: calls {trump_choice.name}")
@@ -352,13 +485,13 @@ class EuchreGame:
             else:
                 print(f"  {player.name}: passes")
         
-        # If no one names trump, dealer is forced to call something
-        print(f"  → All players passed. {dealer.name} (dealer) must call trump.")
+        # If no one names trump, dealer is forced to call something - "screw the dealer"
+        print(f"  → All players passed. {dealer.name} (dealer) is screwed!")
         
         # Dealer forced to choose - pick a random suit that's not the turned card
         available_suits = [suit for suit in Suit if suit != turned_card.suit]
         forced_trump = random.choice(available_suits)
-        print(f"  → {dealer.name} calls {forced_trump.name} (forced)")
+        print(f"  → {dealer.name} calls {forced_trump.name} (forced - screw the dealer!)")
         return forced_trump
 
 
