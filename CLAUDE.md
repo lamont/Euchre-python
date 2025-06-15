@@ -67,7 +67,7 @@ Full euchre simulation system with authentic gameplay:
 - **Scoring System** - Game to 10 points with hand-by-hand tracking
 - **Multiple Game Modes**:
   - Single detailed game with full output
-  - 10-game simulation with win/loss statistics
+  - 100-game simulation with win/loss statistics
 
 #### Game Features ✅
 - Legal play enforcement (must follow suit)
@@ -75,6 +75,7 @@ Full euchre simulation system with authentic gameplay:
 - Comprehensive hand and trick display
 - Strategic player behavior demonstration
 - Win rate analysis across different strategies
+- Euchre/March scoring variations
 
 ## Next Steps - Future Development 📋
 
@@ -84,13 +85,13 @@ Full euchre simulation system with authentic gameplay:
    - Card counting player
    - Probability-based decision making
    - Memory of played cards
-   - Partner communication simulation
+   - Partner communication simulation (measure the impact of cheating)
 
 2. **Extended Features**
    - "Going alone" mechanics
-   - Euchre/March scoring variations
    - Best of N games tournaments
    - Strategy effectiveness analysis over larger samples
+   - Hyperparameter tuning of decision thresholds (e.g. 2 vs 3 trump needed to call)
 
 3. **Analytics & Reporting**
    - Detailed statistics on strategy performance

@@ -394,7 +394,7 @@ def play_detailed_game():
 def main():
     print("Choose mode:")
     print("1. Single detailed game")
-    print("2. 10-game simulation")
+    print("2. 100-game simulation")
     
     choice = input("Enter choice (1 or 2): ").strip()
     
