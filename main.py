@@ -23,6 +23,7 @@ class EuchreGame:
         self.score = Score()
         self.trump_suit = None
         self.dealer = 0
+        self.trump_maker = None  # Track who made trump for euchre scoring
         
     def play_game(self) -> int:
         """Play a complete game of euchre. Returns winning team (1 or 2)."""
@@ -58,11 +59,8 @@ class EuchreGame:
             team = 1 if leader in [0, 2] else 2
             tricks_won[team - 1] += 1
         
-        # Score the hand
-        if tricks_won[0] > tricks_won[1]:
-            self.score.add_points(1, 1)
-        else:
-            self.score.add_points(2, 1)
+        # Score the hand with proper euchre rules
+        self._score_hand(tricks_won)
     
     def _play_trick(self, leader: int) -> int:
         """Play one trick. Returns the player who won."""
@@ -154,13 +152,9 @@ class EuchreGame:
             print(f"  Tricks won so far - Team 1: {tricks_won[0]}, Team 2: {tricks_won[1]}")
             print()
         
-        # Score the hand
-        if tricks_won[0] > tricks_won[1]:
-            self.score.add_points(1, 1)
-            print("Team 1 wins the hand!")
-        else:
-            self.score.add_points(2, 1)
-            print("Team 2 wins the hand!")
+        # Score the hand with proper euchre rules
+        self._score_hand(tricks_won)
+        print("Team 1 wins the hand!" if tricks_won[0] > tricks_won[1] else "Team 2 wins the hand!")
     
     def _play_detailed_trick(self, leader: int, trick_num: int) -> int:
         """Play one trick with detailed output."""
@@ -197,6 +191,45 @@ class EuchreGame:
         winner = trick.get_winner()
         return winner
     
+    def _score_hand(self, tricks_won: List[int]):
+        """Score a hand according to euchre rules."""
+        team1_tricks, team2_tricks = tricks_won[0], tricks_won[1]
+        
+        # Determine trump maker's team
+        trump_maker_team = 1 if self.trump_maker in [0, 2] else 2
+        defending_team = 2 if trump_maker_team == 1 else 1
+        
+        if trump_maker_team == 1:
+            if team1_tricks >= 3:
+                # Trump makers won
+                if team1_tricks == 5:
+                    # March - 2 points
+                    self.score.add_points(1, 2)
+                    print(f"  → Team 1 marched! (5-0) - 2 points")
+                else:
+                    # Normal win - 1 point
+                    self.score.add_points(1, 1)
+                    print(f"  → Team 1 wins ({team1_tricks}-{team2_tricks}) - 1 point")
+            else:
+                # Trump makers were euchred
+                self.score.add_points(2, 2)
+                print(f"  → Team 1 euchred! ({team1_tricks}-{team2_tricks}) - Team 2 gets 2 points")
+        else:  # trump_maker_team == 2
+            if team2_tricks >= 3:
+                # Trump makers won
+                if team2_tricks == 5:
+                    # March - 2 points
+                    self.score.add_points(2, 2)
+                    print(f"  → Team 2 marched! (5-0) - 2 points")
+                else:
+                    # Normal win - 1 point
+                    self.score.add_points(2, 1)
+                    print(f"  → Team 2 wins ({team2_tricks}-{team1_tricks}) - 1 point")
+            else:
+                # Trump makers were euchred
+                self.score.add_points(1, 2)
+                print(f"  → Team 2 euchred! ({team2_tricks}-{team1_tricks}) - Team 1 gets 2 points")
+    
     def _conduct_trump_bidding(self, turned_card: Card) -> Suit:
         """Conduct the trump bidding phase and return the chosen trump suit."""
         print("\nTRUMP BIDDING PHASE:")
@@ -224,6 +257,9 @@ class EuchreGame:
                 
                 print(f"  → {dealer.name} picks up {turned_card} and discards {discard} (face down)")
                 print(f"  → Trump suit is: {turned_card.suit.name}")
+                
+                # Track trump maker for scoring
+                self.trump_maker = player_idx
                 return turned_card.suit
         
         # Dealer's turn to pick up or pass
@@ -239,6 +275,9 @@ class EuchreGame:
             
             print(f"  → {dealer.name} picks up {turned_card} and discards {discard} (face down)")
             print(f"  → Trump suit is: {turned_card.suit.name}")
+            
+            # Track trump maker for scoring
+            self.trump_maker = self.dealer
             return turned_card.suit
         
         print(f"  → All players passed. {turned_card} is turned down.")
@@ -255,6 +294,9 @@ class EuchreGame:
             if trump_choice and trump_choice != turned_card.suit:
                 print(f"  {player.name}: calls {trump_choice.name}")
                 print(f"  → Trump suit is: {trump_choice.name}")
+                
+                # Track trump maker for scoring
+                self.trump_maker = player_idx
                 return trump_choice
             else:
                 print(f"  {player.name}: passes")
@@ -266,29 +308,32 @@ class EuchreGame:
         available_suits = [suit for suit in Suit if suit != turned_card.suit]
         forced_trump = random.choice(available_suits)
         print(f"  → {dealer.name} calls {forced_trump.name} (forced - screw the dealer!)")
+        
+        # Track trump maker for scoring
+        self.trump_maker = self.dealer
         return forced_trump
 
 
-def run_simulation(num_games: int = 10) -> Dict[str, Dict[str, int]]:
-    """Run simulation with different player types."""
+def run_simulation(num_games: int = 100) -> Dict[str, Dict[str, int]]:
+    """Run simulation with different player types and randomized teams."""
     
     # Player names for each strategy
     player_names = {
-        'Random': ['Alice', 'Bob', 'Charlie', 'David'],
-        'HighCard': ['Emma', 'Frank', 'Grace', 'Henry'], 
-        'MinWin': ['Ivy', 'Jack', 'Kate', 'Leo']
+        'Random': ['Alice', 'Bob', 'Charlie', 'David', 'Eve', 'Frank'],
+        'HighCard': ['Grace', 'Henry', 'Ivy', 'Jack', 'Kate', 'Leo'], 
+        'MinWin': ['Maya', 'Nick', 'Olivia', 'Paul', 'Quinn', 'Ruby']
     }
     
     # Statistics tracking
     stats = defaultdict(lambda: {'wins': 0, 'losses': 0})
     
     for game_num in range(num_games):
-        # Create players for this game
-        strategies = ['Random', 'HighCard', 'MinWin', 'Random']  # Mix strategies
-        random.shuffle(strategies)  # Randomize strategy assignment
+        # Create players with completely randomized strategies and teams
+        all_strategies = ['Random', 'HighCard', 'MinWin', 'Random']  # 4 players total
+        random.shuffle(all_strategies)  # Randomize strategy assignment
         
         players = []
-        for i, strategy in enumerate(strategies):
+        for i, strategy in enumerate(all_strategies):
             name = random.choice(player_names[strategy])
             if strategy == 'Random':
                 players.append(RandomPlayer(name, i))
@@ -301,7 +346,7 @@ def run_simulation(num_games: int = 10) -> Dict[str, Dict[str, int]]:
         game = EuchreGame(players)
         winning_team = game.play_game()
         
-        # Record results
+        # Record results - teams are now randomized by strategy placement
         for i, player in enumerate(players):
             player_team = 1 if i in [0, 2] else 2
             strategy_type = type(player).__name__.replace('Player', '')
@@ -311,8 +356,15 @@ def run_simulation(num_games: int = 10) -> Dict[str, Dict[str, int]]:
             else:
                 stats[strategy_type]['losses'] += 1
         
+        # Show team composition for this game
+        team1_players = [f'{players[0].name}({type(players[0]).__name__})', 
+                        f'{players[2].name}({type(players[2]).__name__})']
+        team2_players = [f'{players[1].name}({type(players[1]).__name__})', 
+                        f'{players[3].name}({type(players[3]).__name__})']
+        
         print(f"Game {game_num + 1}: Team {winning_team} wins")
-        print(f"  Players: {[f'{p.name}({type(p).__name__})' for p in players]}")
+        print(f"  Team 1: {team1_players}")
+        print(f"  Team 2: {team2_players}")
     
     return dict(stats)
 
@@ -352,7 +404,7 @@ def main():
         print("Euchre Strategy Simulation")
         print("=" * 40)
         
-        results = run_simulation(10)
+        results = run_simulation(100)
         
         print("\nFinal Results:")
         print("-" * 40)
